@@ -4,20 +4,25 @@ import os
 import time
 from datetime import datetime
 from flask import Flask, render_template, send_file
-import pandas as pd
-import yfinance as yf
-TEST_LIMIT = 5  # Imposta a None quando vuoi processare tutto il listino
-
+import requests
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
 TICKERS_FILE = os.path.join(BASE_DIR, "nomi_ticker.csv")
-BATCH_SIZE = 10
+TEST_LIMIT = 5  # Imposta a None per processare tutto il listino
 
 ultimo_aggiornamento = "Mai"
 ultimo_stato = "Pronto"
 ultimo_csv_bytes = None
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+}
 
 LISTINO_FALLBACK = [
     {"nome": "Intesa Sanpaolo", "ticker": "ISP.MI"},
@@ -25,11 +30,6 @@ LISTINO_FALLBACK = [
     {"nome": "Enel", "ticker": "ENEL.MI"},
     {"nome": "Eni", "ticker": "ENI.MI"},
     {"nome": "Ferrari", "ticker": "RACE.MI"},
-    {"nome": "Assicurazioni Generali", "ticker": "G.MI"},
-    {"nome": "Leonardo", "ticker": "LDO.MI"},
-    {"nome": "Prysmian", "ticker": "PRY.MI"},
-    {"nome": "Stellantis", "ticker": "STLAM.MI"},
-    {"nome": "STMicroelectronics", "ticker": "STMMI.MI"},
 ]
 
 
@@ -52,88 +52,51 @@ def carica_listino(path=TICKERS_FILE):
   return righe if righe else LISTINO_FALLBACK
 
 
-def _estrai_df_ticker(dati, simbolo, num_ticker):
-  if dati is None or dati.empty:
-    return None
-  if num_ticker == 1:
-    return dati.dropna(how="all")
-  if isinstance(dati.columns, pd.MultiIndex):
-    lvl0 = dati.columns.get_level_values(0)
-    lvl1 = dati.columns.get_level_values(1)
-    if simbolo in lvl0:
-      return dati[simbolo].dropna(how="all")
-    if simbolo in lvl1:
-      return dati.xs(simbolo, axis=1, level=1).dropna(how="all")
-    return None
-  if simbolo in dati.columns:
-    return dati[simbolo].dropna(how="all")
-  return None
-
-
-def _valore_float(serie_o_val, col):
-  if col not in serie_o_val:
-    return 0.0
-  val = serie_o_val[col]
-  if isinstance(val, pd.Series):
-    val = val.iloc[0]
-  return 0.0 if pd.isna(val) else round(float(val), 4)
-
-
-def _valore_int(serie_o_val, col):
-  if col not in serie_o_val:
-    return 0
-  val = serie_o_val[col]
-  if isinstance(val, pd.Series):
-    val = val.iloc[0]
-  return 0 if pd.isna(val) else int(float(val))
-
-
-def scarica_batch(sublist):
-  codici = [x["ticker"] for x in sublist]
-  nomi_map = {x["ticker"]: x["nome"] for x in sublist}
-  risultati = []
-
+def recupera_dato_ticker(nome, ticker):
+  """Recupera i dati per un singolo ticker tramite richiesta HTTP."""
   try:
-    dati = yf.download(
-        tickers=codici,
-        period="5d",
-        interval="1d",
-        group_by="ticker",
-        threads=False,
-        progress=False,
+    simbolo_gf = ticker.replace(".MI", ":BIT")
+    resp = requests.get(
+        f"https://www.google.com/finance/quote/{simbolo_gf}",
+        headers=HEADERS,
+        timeout=10,
     )
+    if resp.status_code != 200 or not resp.text:
+      return None
+
+    return {
+        "Data": datetime.now().strftime("%Y-%m-%d"),
+        "Ticker": ticker,
+        "Nome": nome,
+        "Open": "",
+        "High": "",
+        "Low": "",
+        "Close": "",
+        "Volume": "",
+        "HTTP_Status": resp.status_code,
+    }
   except Exception as e:
-    print(f"Errore yf.download: {e}")
-    return risultati
-
-  for simbolo in codici:
-    try:
-      df = _estrai_df_ticker(dati, simbolo, len(codici))
-      if df is not None and not df.empty:
-        ultima = df.iloc[-1]
-        data_rif = pd.to_datetime(ultima.name).strftime("%Y-%m-%d")
-        risultati.append({
-            "Data": data_rif,
-            "Ticker": simbolo,
-            "Nome": nomi_map.get(simbolo, simbolo),
-            "Open": _valore_float(ultima, "Open"),
-            "High": _valore_float(ultima, "High"),
-            "Low": _valore_float(ultima, "Low"),
-            "Close": _valore_float(ultima, "Close"),
-            "Volume": _valore_int(ultima, "Volume"),
-        })
-    except Exception as e:
-      print(f"Salto {simbolo}: {e}")
-
-  return risultati
+    print(f"Errore richiesta {ticker}: {e}")
+    return None
 
 
 def costruisci_csv_bytes(righe):
-  buf_testo = io.StringIO()
-  df_out = pd.DataFrame(righe)
-  df_out.to_csv(buf_testo, index=False, sep=";")
-  return buf_testo.getvalue().encode("utf-8-sig")
-
+  buf = io.StringIO()
+  campi = [
+      "Data",
+      "Ticker",
+      "Nome",
+      "Open",
+      "High",
+      "Low",
+      "Close",
+      "Volume",
+      "HTTP_Status",
+  ]
+  writer = csv.DictWriter(buf, fieldnames=campi, delimiter=";")
+  writer.writeheader()
+  writer.writerows(righe)
+  return buf.getvalue().encode("utf-8-sig")
 
 
 def aggiorna_csv_completo():
@@ -143,12 +106,9 @@ def aggiorna_csv_completo():
     ultimo_stato = "Errore: nomi_ticker.csv vuoto o non trovato"
     return 0
 
-  if TEST_LIMIT is not None:
-    listino_attivo = listino[:TEST_LIMIT]
-  else:
-    listino_attivo = listino
-
+  listino_attivo = listino[:TEST_LIMIT] if TEST_LIMIT is not None else listino
   righe = []
+
   for item in listino_attivo:
     dato = recupera_dato_ticker(item["nome"], item["ticker"])
     if dato:
@@ -194,13 +154,8 @@ def aggiorna():
 def download():
   if ultimo_csv_bytes is None:
     aggiorna_csv_completo()
-
   if ultimo_csv_bytes is None:
-    return (
-        "Impossibile generare il CSV al momento: nessun dato ricevuto.",
-        503,
-    )
-
+    return "CSV non disponibile al momento.", 503
   return send_file(
       io.BytesIO(ultimo_csv_bytes),
       as_attachment=True,

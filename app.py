@@ -1,6 +1,7 @@
 import csv
 import io
 import os
+import time
 from datetime import datetime
 from flask import Flask, render_template, send_file
 import pandas as pd
@@ -10,25 +11,43 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
 TICKERS_FILE = os.path.join(BASE_DIR, "nomi_ticker.csv")
-BATCH_SIZE = 25
+BATCH_SIZE = 10
 
 ultimo_aggiornamento = "Mai"
 ultimo_stato = "Pronto"
 ultimo_csv_bytes = None
 
+LISTINO_FALLBACK = [
+    {"nome": "Intesa Sanpaolo", "ticker": "ISP.MI"},
+    {"nome": "UniCredit", "ticker": "UCG.MI"},
+    {"nome": "Enel", "ticker": "ENEL.MI"},
+    {"nome": "Eni", "ticker": "ENI.MI"},
+    {"nome": "Ferrari", "ticker": "RACE.MI"},
+    {"nome": "Assicurazioni Generali", "ticker": "G.MI"},
+    {"nome": "Leonardo", "ticker": "LDO.MI"},
+    {"nome": "Prysmian", "ticker": "PRY.MI"},
+    {"nome": "Stellantis", "ticker": "STLAM.MI"},
+    {"nome": "STMicroelectronics", "ticker": "STMMI.MI"},
+]
+
 
 def carica_listino(path=TICKERS_FILE):
   righe = []
-  if not os.path.exists(path):
-    return righe
-  with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
-    reader = csv.DictReader(f, delimiter=";")
-    for r in reader:
-      nome = (r.get("Nome") or "").strip()
-      ticker = (r.get("Ticker") or "").strip()
-      if nome and ticker:
-        righe.append({"nome": nome, "ticker": ticker})
-  return righe
+  if os.path.exists(path):
+    with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
+      prima_riga = f.readline()
+      f.seek(0)
+      delimitatore = ";" if ";" in prima_riga else ","
+      reader = csv.DictReader(f, delimiter=delimitatore)
+      for r in reader:
+        pulito = {
+            (k or "").strip().lower(): (v or "").strip() for k, v in r.items()
+        }
+        nome = pulito.get("nome", "")
+        ticker = pulito.get("ticker", "")
+        if nome and ticker:
+          righe.append({"nome": nome, "ticker": ticker})
+  return righe if righe else LISTINO_FALLBACK
 
 
 def _estrai_df_ticker(dati, simbolo, num_ticker):
@@ -50,6 +69,8 @@ def _estrai_df_ticker(dati, simbolo, num_ticker):
 
 
 def _valore_float(serie_o_val, col):
+  if col not in serie_o_val:
+    return 0.0
   val = serie_o_val[col]
   if isinstance(val, pd.Series):
     val = val.iloc[0]
@@ -57,6 +78,8 @@ def _valore_float(serie_o_val, col):
 
 
 def _valore_int(serie_o_val, col):
+  if col not in serie_o_val:
+    return 0
   val = serie_o_val[col]
   if isinstance(val, pd.Series):
     val = val.iloc[0]
@@ -113,21 +136,19 @@ def costruisci_csv_bytes(righe):
 def aggiorna_csv_completo():
   global ultimo_aggiornamento, ultimo_stato, ultimo_csv_bytes
   listino = carica_listino()
-  if not listino:
-    ultimo_stato = "Errore: nomi_ticker.csv vuoto o non trovato"
-    return 0
-
   tutte_le_righe = []
+
   for i in range(0, len(listino), BATCH_SIZE):
     blocco = listino[i : i + BATCH_SIZE]
     tutte_le_righe.extend(scarica_batch(blocco))
+    time.sleep(0.5)
 
   if tutte_le_righe:
     ultimo_csv_bytes = costruisci_csv_bytes(tutte_le_righe)
     ultimo_aggiornamento = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     ultimo_stato = f"OK ({len(tutte_le_righe)}/{len(listino)} titoli)"
   else:
-    ultimo_stato = "Nessun dato scaricato da Yahoo Finance"
+    ultimo_stato = "Errore: Yahoo Finance ha restituito risposta vuota"
 
   return len(tutte_le_righe)
 
@@ -178,41 +199,3 @@ def download():
 
 if __name__ == "__main__":
   app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
-  LISTINO_FALLBACK = [
-    {"nome": "Intesa Sanpaolo", "ticker": "ISP.MI"},
-    {"nome": "UniCredit", "ticker": "UCG.MI"},
-    {"nome": "Enel", "ticker": "ENEL.MI"},
-    {"nome": "Eni", "ticker": "ENI.MI"},
-    {"nome": "Ferrari", "ticker": "RACE.MI"},
-    {"nome": "Assicurazioni Generali", "ticker": "G.MI"},
-    {"nome": "Leonardo", "ticker": "LDO.MI"},
-    {"nome": "Prysmian", "ticker": "PRY.MI"},
-    {"nome": "Stellantis", "ticker": "STLAM.MI"},
-    {"nome": "STMicroelectronics", "ticker": "STMMI.MI"},
-]
-
-
-def carica_listino(path=TICKERS_FILE):
-  righe = []
-  if os.path.exists(path):
-    with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
-      # Gestisce automaticamente ';' oppure ',' come separatore
-      prima_riga = f.readline()
-      f.seek(0)
-      delimitatore = ";" if ";" in prima_riga else ","
-      reader = csv.DictReader(f, delimiter=delimitatore)
-      for r in reader:
-        # Normalizza i nomi colonna (es. 'nome' / 'Nome', 'ticker' / 'Ticker')
-        pulito = {
-            (k or "").strip().lower(): (v or "").strip() for k, v in r.items()
-        }
-        nome = pulito.get("nome", "")
-        ticker = pulito.get("ticker", "")
-        if nome and ticker:
-          righe.append({"nome": nome, "ticker": ticker})
-
-  if righe:
-    return righe
-
-  print("Attenzione: nomi_ticker.csv non trovato o vuoto, uso LISTINO_FALLBACK.")
-  return LISTINO_FALLBACK

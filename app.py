@@ -178,3 +178,41 @@ def download():
 
 if __name__ == "__main__":
   app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+  LISTINO_FALLBACK = [
+    {"nome": "Intesa Sanpaolo", "ticker": "ISP.MI"},
+    {"nome": "UniCredit", "ticker": "UCG.MI"},
+    {"nome": "Enel", "ticker": "ENEL.MI"},
+    {"nome": "Eni", "ticker": "ENI.MI"},
+    {"nome": "Ferrari", "ticker": "RACE.MI"},
+    {"nome": "Assicurazioni Generali", "ticker": "G.MI"},
+    {"nome": "Leonardo", "ticker": "LDO.MI"},
+    {"nome": "Prysmian", "ticker": "PRY.MI"},
+    {"nome": "Stellantis", "ticker": "STLAM.MI"},
+    {"nome": "STMicroelectronics", "ticker": "STMMI.MI"},
+]
+
+
+def carica_listino(path=TICKERS_FILE):
+  righe = []
+  if os.path.exists(path):
+    with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
+      # Gestisce automaticamente ';' oppure ',' come separatore
+      prima_riga = f.readline()
+      f.seek(0)
+      delimitatore = ";" if ";" in prima_riga else ","
+      reader = csv.DictReader(f, delimiter=delimitatore)
+      for r in reader:
+        # Normalizza i nomi colonna (es. 'nome' / 'Nome', 'ticker' / 'Ticker')
+        pulito = {
+            (k or "").strip().lower(): (v or "").strip() for k, v in r.items()
+        }
+        nome = pulito.get("nome", "")
+        ticker = pulito.get("ticker", "")
+        if nome and ticker:
+          righe.append({"nome": nome, "ticker": ticker})
+
+  if righe:
+    return righe
+
+  print("Attenzione: nomi_ticker.csv non trovato o vuoto, uso LISTINO_FALLBACK.")
+  return LISTINO_FALLBACK

@@ -1,20 +1,26 @@
 import csv
+import io
 import os
 from datetime import datetime
 from flask import Flask, render_template, send_file
-import yfinance as yf
 import pandas as pd
+import yfinance as yf
 
-app = Flask(__name__)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
-TICKERS_FILE = "nomi_ticker.csv"
-CSV_OUTPUT = "dati_borsa_italia.csv"
-BATCH_SIZE = 50
+TICKERS_FILE = os.path.join(BASE_DIR, "nomi_ticker.csv")
+BATCH_SIZE = 25
+
 ultimo_aggiornamento = "Mai"
+ultimo_stato = "Pronto"
+ultimo_csv_bytes = None
 
 
 def carica_listino(path=TICKERS_FILE):
   righe = []
+  if not os.path.exists(path):
+    return righe
   with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
     reader = csv.DictReader(f, delimiter=";")
     for r in reader:
@@ -25,27 +31,59 @@ def carica_listino(path=TICKERS_FILE):
   return righe
 
 
+def _estrai_df_ticker(dati, simbolo, num_ticker):
+  if dati is None or dati.empty:
+    return None
+  if num_ticker == 1:
+    return dati.dropna(how="all")
+  if isinstance(dati.columns, pd.MultiIndex):
+    lvl0 = dati.columns.get_level_values(0)
+    lvl1 = dati.columns.get_level_values(1)
+    if simbolo in lvl0:
+      return dati[simbolo].dropna(how="all")
+    if simbolo in lvl1:
+      return dati.xs(simbolo, axis=1, level=1).dropna(how="all")
+    return None
+  if simbolo in dati.columns:
+    return dati[simbolo].dropna(how="all")
+  return None
+
+
+def _valore_float(serie_o_val, col):
+  val = serie_o_val[col]
+  if isinstance(val, pd.Series):
+    val = val.iloc[0]
+  return 0.0 if pd.isna(val) else round(float(val), 4)
+
+
+def _valore_int(serie_o_val, col):
+  val = serie_o_val[col]
+  if isinstance(val, pd.Series):
+    val = val.iloc[0]
+  return 0 if pd.isna(val) else int(float(val))
+
+
 def scarica_batch(sublist):
   codici = [x["ticker"] for x in sublist]
   nomi_map = {x["ticker"]: x["nome"] for x in sublist}
   risultati = []
 
-  dati = yf.download(
-      tickers=codici,
-      period="5d",
-      interval="1d",
-      group_by="ticker",
-      threads=True,
-      progress=False,
-  )
+  try:
+    dati = yf.download(
+        tickers=codici,
+        period="5d",
+        interval="1d",
+        group_by="ticker",
+        threads=False,
+        progress=False,
+    )
+  except Exception as e:
+    print(f"Errore yf.download: {e}")
+    return risultati
 
   for simbolo in codici:
     try:
-      if len(codici) == 1:
-        df = dati.dropna(how="all")
-      else:
-        df = dati[simbolo].dropna(how="all")
-
+      df = _estrai_df_ticker(dati, simbolo, len(codici))
       if df is not None and not df.empty:
         ultima = df.iloc[-1]
         data_rif = pd.to_datetime(ultima.name).strftime("%Y-%m-%d")
@@ -53,34 +91,44 @@ def scarica_batch(sublist):
             "Data": data_rif,
             "Ticker": simbolo,
             "Nome": nomi_map.get(simbolo, simbolo),
-            "Open": round(float(ultima["Open"]), 4),
-            "High": round(float(ultima["High"]), 4),
-            "Low": round(float(ultima["Low"]), 4),
-            "Close": round(float(ultima["Close"]), 4),
-            "Volume": (
-                int(ultima["Volume"]) if pd.notna(ultima["Volume"]) else 0
-            ),
+            "Open": _valore_float(ultima, "Open"),
+            "High": _valore_float(ultima, "High"),
+            "Low": _valore_float(ultima, "Low"),
+            "Close": _valore_float(ultima, "Close"),
+            "Volume": _valore_int(ultima, "Volume"),
         })
     except Exception as e:
-      print(f"Errore su {simbolo}: {e}")
+      print(f"Salto {simbolo}: {e}")
 
   return risultati
 
 
-def aggiorna_csv_completo():
-  global ultimo_aggiornamento
-  listino = carica_listino()
-  tutte_le_righe = []
+def costruisci_csv_bytes(righe):
+  buf_testo = io.StringIO()
+  df_out = pd.DataFrame(righe)
+  df_out.to_csv(buf_testo, index=False, sep=";")
+  return buf_testo.getvalue().encode("utf-8-sig")
 
+
+def aggiorna_csv_completo():
+  global ultimo_aggiornamento, ultimo_stato, ultimo_csv_bytes
+  listino = carica_listino()
+  if not listino:
+    ultimo_stato = "Errore: nomi_ticker.csv vuoto o non trovato"
+    return 0
+
+  tutte_le_righe = []
   for i in range(0, len(listino), BATCH_SIZE):
     blocco = listino[i : i + BATCH_SIZE]
     tutte_le_righe.extend(scarica_batch(blocco))
 
   if tutte_le_righe:
-    df_out = pd.DataFrame(tutte_le_righe)
-    df_out.to_csv(CSV_OUTPUT, index=False, sep=";", encoding="utf-8-sig")
+    ultimo_csv_bytes = costruisci_csv_bytes(tutte_le_righe)
     ultimo_aggiornamento = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    print(f"[{ultimo_aggiornamento}] Salvate {len(tutte_le_righe)} righe.")
+    ultimo_stato = f"OK ({len(tutte_le_righe)}/{len(listino)} titoli)"
+  else:
+    ultimo_stato = "Nessun dato scaricato da Yahoo Finance"
+
   return len(tutte_le_righe)
 
 
@@ -91,7 +139,8 @@ def index():
       "index.html",
       numero_titoli=len(listino),
       aggiornamento=ultimo_aggiornamento,
-      csv_pronto=os.path.exists(CSV_OUTPUT),
+      stato=ultimo_stato,
+      csv_pronto=ultimo_csv_bytes is not None,
   )
 
 
@@ -103,16 +152,24 @@ def aggiorna():
       "index.html",
       numero_titoli=len(listino),
       aggiornamento=ultimo_aggiornamento,
-      csv_pronto=os.path.exists(CSV_OUTPUT),
+      stato=ultimo_stato,
+      csv_pronto=ultimo_csv_bytes is not None,
   )
 
 
 @app.route("/download")
 def download():
-  if not os.path.exists(CSV_OUTPUT):
+  if ultimo_csv_bytes is None:
     aggiorna_csv_completo()
+
+  if ultimo_csv_bytes is None:
+    return (
+        "Impossibile generare il CSV al momento: nessun dato ricevuto.",
+        503,
+    )
+
   return send_file(
-      CSV_OUTPUT,
+      io.BytesIO(ultimo_csv_bytes),
       as_attachment=True,
       download_name="borsa_italiana_ohlcv.csv",
       mimetype="text/csv; charset=utf-8",

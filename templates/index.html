@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Export CSV Borsa Italiana</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f1f5f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .box { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.08); max-width: 440px; width: 92%; text-align: center; }
+    h1 { font-size: 1.4rem; margin-top: 0; color: #0f172a; }
+    .info { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: .8rem; margin: 1rem 0; font-size: .9rem; color: #334155; }
+    .btn { display: inline-block; padding: .75rem 1.4rem; border-radius: 8px; text-decoration: none; font-weight: 600; margin: .3rem; background: #1d4ed8; color: #fff; }
+    .btn-alt { background: #475569; font-size: .88rem; padding: .6rem 1.1rem; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Mercato Italiano – OHLCV</h1>
+    <p>File CSV unificato con <strong>Data, Ticker, Nome, Open, High, Low, Close, Volume</strong>.</p>
+    <div class="info">
+      <strong>Titoli nel listino:</strong> {{ numero_titoli }}<br>
+      <strong>Ultimo aggiornamento:</strong> {{ aggiornamento }}
+    </div>
+    <a href="/download" class="btn">Scarica CSV</a><br>
+    <a href="/aggiorna" class="btn btn-alt">Aggiorna dati ora</a>
+  </div>
+</body>
+</html>

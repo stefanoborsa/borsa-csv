@@ -5,23 +5,126 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Export CSV Borsa Italiana</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #f1f5f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
-    .box { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.08); max-width: 440px; width: 92%; text-align: center; }
-    h1 { font-size: 1.4rem; margin-top: 0; color: #0f172a; }
-    .info { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: .8rem; margin: 1rem 0; font-size: .9rem; color: #334155; }
-    .btn { display: inline-block; padding: .75rem 1.4rem; border-radius: 8px; text-decoration: none; font-weight: 600; margin: .3rem; background: #1d4ed8; color: #fff; }
-    .btn-alt { background: #475569; font-size: .88rem; padding: .6rem 1.1rem; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .box {
+      background: #ffffff;
+      padding: 2rem;
+      border-radius: 12px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+      max-width: 460px;
+      width: 92%;
+      text-align: center;
+    }
+    h1 {
+      font-size: 1.45rem;
+      margin-top: 0;
+      color: #0f172a;
+    }
+    p {
+      color: #475569;
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+    .info {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0.9rem 1rem;
+      margin: 1.1rem 0;
+      font-size: 0.9rem;
+      color: #334155;
+      text-align: left;
+      line-height: 1.6;
+    }
+    .stato-badge {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+    .stato-ok {
+      background: #dcfce7;
+      color: #166534;
+    }
+    .stato-err {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    .avviso {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+      border-radius: 8px;
+      padding: 0.75rem 0.9rem;
+      font-size: 0.88rem;
+      margin-bottom: 1rem;
+      line-height: 1.45;
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.75rem 1.4rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 600;
+      margin: 0.35rem;
+      background: #1d4ed8;
+      color: #ffffff;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .btn:hover {
+      background: #1e40af;
+    }
+    .btn-disabled {
+      background: #94a3b8;
+      color: #f8fafc;
+      cursor: not-allowed;
+      pointer-events: none;
+      opacity: 0.7;
+    }
+    .btn-alt {
+      background: #475569;
+      font-size: 0.88rem;
+      padding: 0.65rem 1.15rem;
+    }
+    .btn-alt:hover {
+      background: #334155;
+    }
   </style>
 </head>
 <body>
   <div class="box">
     <h1>Mercato Italiano – OHLCV</h1>
     <p>File CSV unificato con <strong>Data, Ticker, Nome, Open, High, Low, Close, Volume</strong>.</p>
+
     <div class="info">
       <strong>Titoli nel listino:</strong> {{ numero_titoli }}<br>
-      <strong>Ultimo aggiornamento:</strong> {{ aggiornamento }}
+      <strong>Ultimo aggiornamento:</strong> {{ aggiornamento }}<br>
+      <strong>Stato:</strong>
+      <span class="stato-badge {% if stato and stato.startswith('OK') %}stato-ok{% elif stato and ('Errore' in stato or 'Nessun' in stato) %}stato-err{% endif %}">
+        {{ stato }}
+      </span>
     </div>
-    <a href="/download" class="btn">Scarica CSV</a><br>
+
+    {% if not csv_pronto %}
+      <div class="avviso">
+        <strong>CSV non ancora pronto:</strong> clicca prima su <em>Aggiorna dati ora</em> per scaricare i dati e generare il file scaricabile.
+      </div>
+      <span class="btn btn-disabled" aria-disabled="true">Scarica CSV</span><br>
+    {% else %}
+      <a href="/download" class="btn">Scarica CSV</a><br>
+    {% endif %}
+
     <a href="/aggiorna" class="btn btn-alt">Aggiorna dati ora</a>
   </div>
 </body>

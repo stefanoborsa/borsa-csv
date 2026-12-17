@@ -6,6 +6,8 @@ from datetime import datetime
 from flask import Flask, render_template, send_file
 import pandas as pd
 import yfinance as yf
+TEST_LIMIT = 5  # Imposta a None quando vuoi processare tutto il listino
+
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
@@ -132,8 +134,6 @@ def costruisci_csv_bytes(righe):
   df_out.to_csv(buf_testo, index=False, sep=";")
   return buf_testo.getvalue().encode("utf-8-sig")
 
-
-TEST_LIMIT = 5  # Imposta a None quando vuoi processare tutto il listino
 
 
 def aggiorna_csv_completo():

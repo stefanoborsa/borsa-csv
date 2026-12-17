@@ -133,24 +133,36 @@ def costruisci_csv_bytes(righe):
   return buf_testo.getvalue().encode("utf-8-sig")
 
 
+TEST_LIMIT = 5  # Imposta a None quando vuoi processare tutto il listino
+
+
 def aggiorna_csv_completo():
   global ultimo_aggiornamento, ultimo_stato, ultimo_csv_bytes
   listino = carica_listino()
-  tutte_le_righe = []
+  if not listino:
+    ultimo_stato = "Errore: nomi_ticker.csv vuoto o non trovato"
+    return 0
 
-  for i in range(0, len(listino), BATCH_SIZE):
-    blocco = listino[i : i + BATCH_SIZE]
-    tutte_le_righe.extend(scarica_batch(blocco))
-    time.sleep(0.5)
-
-  if tutte_le_righe:
-    ultimo_csv_bytes = costruisci_csv_bytes(tutte_le_righe)
-    ultimo_aggiornamento = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    ultimo_stato = f"OK ({len(tutte_le_righe)}/{len(listino)} titoli)"
+  if TEST_LIMIT is not None:
+    listino_attivo = listino[:TEST_LIMIT]
   else:
-    ultimo_stato = "Errore: Yahoo Finance ha restituito risposta vuota"
+    listino_attivo = listino
 
-  return len(tutte_le_righe)
+  righe = []
+  for item in listino_attivo:
+    dato = recupera_dato_ticker(item["nome"], item["ticker"])
+    if dato:
+      righe.append(dato)
+    time.sleep(0.2)
+
+  if righe:
+    ultimo_csv_bytes = costruisci_csv_bytes(righe)
+    ultimo_aggiornamento = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    ultimo_stato = f"TEST OK ({len(righe)}/{len(listino_attivo)} titoli)"
+  else:
+    ultimo_stato = "Errore: nessun dato recuperato (test 5 titoli)"
+
+  return len(righe)
 
 
 @app.route("/")
